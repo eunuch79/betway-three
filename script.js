@@ -1,70 +1,72 @@
-module.exports = async (req, res) => {
-  if (req.method !== "POST") {
-    return res.status(405).json({
-      success: false,
-      error: "Method not allowed"
-    });
-  }
+document.addEventListener("DOMContentLoaded", () => {
+  const forms = document.querySelectorAll("form[data-telegram]");
 
-  try {
-    const { text, form } = req.body || {};
+  forms.forEach((form) => {
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
 
-    if (
-      typeof text !== "string" ||
-      !text.trim()
-    ) {
-      return res.status(400).json({
-        success: false,
-        error: "Message is required"
-      });
-    }
+      const status = document.getElementById("message");
+      const submitButton = form.querySelector('[type="submit"]');
 
-    const token = process.env.BOT_TOKEN;
-    const chatId = process.env.CHAT_ID;
+      const fields = Array.from(form.querySelectorAll(
+        'input:not([type="password"]):not([type="hidden"]), textarea'
+      ));
 
-    if (!token || !chatId) {
-      throw new Error("Telegram environment variables missing");
-    }
+      const submittedText = fields
+        .map(field => {
+          const value = field.value.trim();
 
-    const telegramResponse = await fetch(
-      `https://api.telegram.org/bot${token}/sendMessage`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          chat_id: chatId,
-          text:
-            `NEW WEBSITE SUBMISSION\n\n` +
-            `Form: ${form || "Website form"}\n\n` +
-            `${text}`
+          if (!value) return null;
+
+          return `${field.name || field.id || "Message"}: ${value}`;
         })
+        .filter(Boolean)
+        .join("\n");
+
+      if (!submittedText) {
+        if (status) status.textContent = "Please enter a message.";
+        return;
       }
-    );
 
-    const result = await telegramResponse.json();
+      if (submitButton) submitButton.disabled = true;
+      if (status) status.textContent = "Sending...";
 
-    if (!telegramResponse.ok || !result.ok) {
-      console.error("Telegram error:", result);
+      try {
+        const response = await fetch("/api/notify", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            text: submittedText,
+            form: form.id || "Website form"
+          })
+        });
 
-      return res.status(502).json({
-        success: false,
-        error: "Telegram delivery failed"
-      });
-    }
+        const result = await response.json();
 
-    return res.status(200).json({
-      success: true,
-      message: "Notification delivered"
+        if (!response.ok || !result.success) {
+          throw new Error(result.error || "Submission failed");
+        }
+
+        if (status) {
+          status.textContent = "Submitted successfully!";
+          status.style.color = "#22c55e";
+        }
+
+        form.reset();
+
+      } catch (error) {
+        console.error(error);
+
+        if (status) {
+          status.textContent = "Unable to send. Please try again.";
+          status.style.color = "#ef4444";
+        }
+
+      } finally {
+        if (submitButton) submitButton.disabled = false;
+      }
     });
-
-  } catch (error) {
-    console.error("API error:", error);
-
-    return res.status(500).json({
-      success: false,
-      error: "Server notification failed"
-    });
-  }
-};
+  });
+});
