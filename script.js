@@ -1,43 +1,70 @@
-document.addEventListener("DOMContentLoaded", () => {
-  const form = document.getElementById("messageForm");
-  const status = document.getElementById("status");
+module.exports = async (req, res) => {
+  if (req.method !== "POST") {
+    return res.status(405).json({
+      success: false,
+      error: "Method not allowed"
+    });
+  }
 
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
+  try {
+    const { text, form } = req.body || {};
 
-    const phone = document.getElementById("phone").value.trim();
-    const message = document.getElementById("message").value.trim();
-
-    if (!phone || !message) {
-      status.textContent = "Please fill in all fields.";
-      return;
+    if (
+      typeof text !== "string" ||
+      !text.trim()
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: "Message is required"
+      });
     }
 
-    status.textContent = "Sending...";
+    const token = process.env.BOT_TOKEN;
+    const chatId = process.env.CHAT_ID;
 
-    try {
-      const response = await fetch("/api/notify", {
+    if (!token || !chatId) {
+      throw new Error("Telegram environment variables missing");
+    }
+
+    const telegramResponse = await fetch(
+      `https://api.telegram.org/bot${token}/sendMessage`,
+      {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
-          phone,
-          message
+          chat_id: chatId,
+          text:
+            `NEW WEBSITE SUBMISSION\n\n` +
+            `Form: ${form || "Website form"}\n\n` +
+            `${text}`
         })
-      });
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error || "Message could not be sent.");
       }
+    );
 
-      status.textContent = "Message sent successfully!";
-      form.reset();
+    const result = await telegramResponse.json();
 
-    } catch (error) {
-      status.textContent = error.message;
+    if (!telegramResponse.ok || !result.ok) {
+      console.error("Telegram error:", result);
+
+      return res.status(502).json({
+        success: false,
+        error: "Telegram delivery failed"
+      });
     }
-  });
-});
+
+    return res.status(200).json({
+      success: true,
+      message: "Notification delivered"
+    });
+
+  } catch (error) {
+    console.error("API error:", error);
+
+    return res.status(500).json({
+      success: false,
+      error: "Server notification failed"
+    });
+  }
+};
